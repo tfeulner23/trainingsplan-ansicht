@@ -273,9 +273,18 @@ const formattedDate = new Intl.DateTimeFormat("de-DE", {dateStyle:"full"});
 const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[char]);
+const sessionIcons = {
+  Kraft: "🏋️",
+  Platz: "⚽",
+  Intervalle: "⏱️",
+  Ausdauer: "👟",
+  Regeneration: "🌙"
+};
+const individualIcons = { speed: "🏃‍♂️", sauna: "♨️" };
 const card = key => {
   const session = sessions[key];
-  return '<a class="card session session-open" href="#' + key + '"><span class="tile" aria-hidden="true">◆</span>' +
+  const icon = individualIcons[key] ?? sessionIcons[session.type];
+  return '<a class="card session session-open" href="#' + key + '"><span class="tile" aria-hidden="true">' + icon + '</span>' +
     '<span><span class="name">' + session.label + '</span><span class="description">' + escapeHtml(session.text) +
     '</span></span><span class="chevron" aria-hidden="true">›</span></a>';
 };
