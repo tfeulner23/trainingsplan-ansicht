@@ -270,6 +270,22 @@ const nav = document.querySelector("#nav");
 const dialog = document.querySelector("#dialog");
 const weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const formattedDate = new Intl.DateTimeFormat("de-DE", {dateStyle:"full"});
+const weekRangeFormat = new Intl.DateTimeFormat("de-DE", {day:"numeric", month:"long"});
+const specialWeeks = {
+  "2026-12-14": [["gym1"], [], [], [], ["gym2"], [], []]
+};
+const dateKey = date => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, "0"),
+  String(date.getDate()).padStart(2, "0")
+].join("-");
+function plusDays(date, count) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + count);
+  return result;
+}
+let lastWeekRoute = "woche";
+const emptyDay = '<p class="muted small">Kein Training eingeplant.</p>';
 const escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 })[char]);
@@ -292,13 +308,20 @@ function render() {
   const route = location.hash.slice(1);
   const day = new Date();
   const dayIndex = (day.getDay() + 6) % 7;
+  const monday = plusDays(day, -dayIndex);
+  const currentWeekKey = dateKey(monday);
+  const nextWeekKey = dateKey(plusDays(monday, 7));
+  const requestedWeekKey = route.match(/^woche-(\d{4}-\d{2}-\d{2})$/)?.[1];
+  const previewWeek = Object.hasOwn(specialWeeks, requestedWeekKey);
+  const isWeek = route === "woche" || previewWeek;
+  if (isWeek) lastWeekRoute = route;
   const session = Object.hasOwn(sessions, route) ? sessions[route] : null;
   nav.innerHTML = [["heute", "▣", "Heute"], ["woche", "▦", "Woche"]].map(([key, symbol, label]) =>
-    '<a href="#' + key + '"' + ((route === key || (!route && key === "heute")) ? ' aria-current="page"' : '') +
+    '<a href="#' + key + '"' + ((route === key || (isWeek && key === "woche") || (!route && key === "heute")) ? ' aria-current="page"' : '') +
     '><span class="nav-symbol" aria-hidden="true">' + symbol + '</span>' + label + '</a>').join("");
   if (session) {
     main.innerHTML = '<header class="page-head"><div><h1>' + session.label + '</h1><p>' + escapeHtml(session.text) +
-      '</p></div><a class="action" href="#woche">Wochenplan</a></header><div class="cards">' +
+      '</p></div><a class="action" href="#' + lastWeekRoute + '">Wochenplan</a></header><div class="cards">' +
       (route === "intervalle" ? intervals.map(([key]) => card(key)).join("") :
         session.exercises.map((item, index) => {
           const image = photos[item.photo + "-0"];
@@ -307,14 +330,27 @@ function render() {
             '<span><span class="name">' + escapeHtml(item.name) + '</span><span class="description">' + escapeHtml(item.tip) +
             '</span></span><span class="chevron" aria-hidden="true">›</span></button>';
         }).join("")) + '</div>';
-  } else if (route === "woche") {
-    main.innerHTML = '<header class="page-head"><div><h1>Wochenplan</h1></div></header>' +
-      baseWeek.map((keys, index) => '<section><div class="section-head"><h2>' + weekdays[index] +
-        (index === dayIndex ? ' · Heute' : '') + '</h2></div><div class="cards">' + keys.map(card).join("") + '</div></section>').join("");
+  } else if (isWeek) {
+    const weekKey = previewWeek ? requestedWeekKey : currentWeekKey;
+    const weekStart = previewWeek ? new Date(weekKey + "T12:00:00") : monday;
+    const week = specialWeeks[weekKey] ?? baseWeek;
+    const range = weekRangeFormat.formatRange(weekStart, plusDays(weekStart, 6));
+    const weekLabel = specialWeeks[weekKey] ? "Sonderwoche · " + range : range;
+    const nextWeekLink = !previewWeek && specialWeeks[nextWeekKey] ?
+      '<a class="action" href="#woche-' + nextWeekKey + '">Nächste Woche</a>' : "";
+    const currentWeekLink = previewWeek && weekKey !== currentWeekKey ?
+      '<a class="action" href="#woche">Aktuelle Woche</a>' : "";
+    main.innerHTML = '<header class="page-head"><div><h1>Wochenplan</h1><p>' + weekLabel +
+      '</p></div>' + (nextWeekLink || currentWeekLink) + '</header>' +
+      week.map((keys, index) => '<section><div class="section-head"><h2>' + weekdays[index] +
+        (weekKey === currentWeekKey && index === dayIndex ? ' · Heute' : '') +
+        '</h2></div><div class="cards">' + (keys.length ? keys.map(card).join("") : emptyDay) +
+        '</div></section>').join("");
   } else {
     main.innerHTML = '<section class="hero"><div class="hero-copy"><p class="eyebrow">' + formattedDate.format(day) +
       '</p><h1>Dein Training heute</h1></div></section><div class="cards" style="margin-top:16px">' +
-      baseWeek[dayIndex].map(card).join("") + '</div><p><a class="action" href="#woche">Ganze Woche ansehen</a></p>';
+      ((specialWeeks[currentWeekKey] ?? baseWeek)[dayIndex].map(card).join("") || emptyDay) +
+      '</div><p><a class="action" href="#woche">Ganze Woche ansehen</a></p>';
   }
   window.scrollTo(0, 0);
 }
