@@ -171,6 +171,52 @@ dialog .status { min-height: 0; margin: 0; color: #853b2d; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 
+
+.habit-tabs, .habit-row, .habit-date, .habit-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.habit-tabs { margin: 14px 0; gap: 5px; }
+.habit-tabs button.action { flex: 1; padding: 8px 3px; font-size: 13px; }
+.habit-date { justify-content: space-between; text-align: center; margin: 12px 0; }
+.habit-date strong { font-size: 16px; }
+.habit-row { padding: 6px; }
+.habit-row .habit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 55px;
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  text-align: left;
+  font-size: 16px;
+}
+.habit-toggle .tile { width: 36px; height: 36px; }
+.habit-toggle[aria-pressed="true"] .tile { background: var(--green); color: white; }
+.habit-row .action { font-variant-numeric: tabular-nums; padding: 8px 10px; }
+.habit-stats { justify-content: space-between; padding: 15px; margin-bottom: 12px; }
+.habit-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.habit-grid > span { text-align: center; font-size: 13px; color: var(--muted); }
+.habit-grid button {
+  min-height: 51px;
+  padding: 5px 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.habit-grid small { display: block; font-size: 12px; }
+.habit-grid button.complete { background: var(--green); color: white; }
+.habit-grid button.partial { background: #dcebd3; }
+.habit-grid button:disabled { opacity: .48; }
+.habit-grid button[aria-current="date"] { outline: 2px solid var(--green); outline-offset: -2px; }
+.habit-error { color: #853b2d; }
+.habit-history summary { cursor: pointer; padding: 12px; font-weight: 650; }
+.habit-history .action { width: 100%; justify-content: space-between; }
 </style>
 </head>
 <body>
@@ -316,10 +362,12 @@ function render() {
   const isWeek = route === "woche" || previewWeek;
   if (isWeek) lastWeekRoute = route;
   const session = Object.hasOwn(sessions, route) ? sessions[route] : null;
-  nav.innerHTML = [["heute", "▣", "Heute"], ["woche", "▦", "Woche"]].map(([key, symbol, label]) =>
+  nav.innerHTML = [["heute", "▣", "Heute"], ["woche", "▦", "Woche"], ["supplements", "✓", "Supplements"]].map(([key, symbol, label]) =>
     '<a href="#' + key + '"' + ((route === key || (isWeek && key === "woche") || (!route && key === "heute")) ? ' aria-current="page"' : '') +
     '><span class="nav-symbol" aria-hidden="true">' + symbol + '</span>' + label + '</a>').join("");
-  if (session) {
+  if (route === "supplements") {
+    renderHabits();
+  } else if (session) {
     main.innerHTML = '<header class="page-head"><div><h1>' + session.label + '</h1><p>' + escapeHtml(session.text) +
       '</p></div><a class="action" href="#' + lastWeekRoute + '">Wochenplan</a></header><div class="cards">' +
       (route === "intervalle" ? intervals.map(([key]) => card(key)).join("") :
@@ -380,7 +428,185 @@ document.addEventListener("click", event => {
   const button = event.target.closest("[data-exercise]");
   if (button) showExercise(Number(button.dataset.exercise));
 });
-window.addEventListener("hashchange", () => { if (dialog.open) dialog.close(); render(); });
+
+const supplements = [
+  ["amino", "Aminosäuren-Komplex"],
+  ["magnesium", "Magnesium-Komplex"],
+  ["d3", "Vitamin D3"],
+  ["b", "Vitamin-B-Komplex"],
+  ["creatine", "Kreatinpulver"],
+  ["combo", "Biotin, Zink & Selen", true],
+  ["zinc", "Zink separat", true]
+];
+const daily = supplements.filter(([, , optional]) => !optional);
+const habitKey = "training.supplements.v1";
+let habitView = "Tag";
+let habitDate = dateKey(new Date());
+let habitError = "";
+const atNoon = key => new Date(key + "T12:00:00");
+const clock = now => [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+function loadHabits() {
+  try {
+    const data = JSON.parse(localStorage.getItem(habitKey) || "{}");
+    if (!data || Array.isArray(data) || typeof data !== "object") throw Error();
+    return data;
+  } catch {
+    habitError = "Der lokale Speicher ist gerade nicht verfügbar.";
+    return null;
+  }
+}
+function saveHabit(id, time) {
+  const data = loadHabits();
+  if (!data || habitDate > dateKey(new Date())) return;
+  const entries = data[habitDate] || {};
+  if (time) entries[id] = time;
+  else delete entries[id];
+  if (Object.keys(entries).length) data[habitDate] = entries;
+  else delete data[habitDate];
+  try {
+    localStorage.setItem(habitKey, JSON.stringify(data));
+    habitError = "";
+    dialog.close();
+  } catch {
+    habitError = "Das Häkchen konnte nicht gespeichert werden.";
+    dialog.close();
+  }
+  renderHabits();
+}
+function habitDay(entries, today) {
+  const rows = supplements.map(([id, name]) => {
+    const time = entries[id];
+    const label = time ? escapeHtml(time) : "Zeit";
+    return (id === "combo" ? '<div class="section-head"><h2>Optional</h2><span class="muted small">Ohne Tagesziel</span></div>' : "") +
+      '<div class="card habit-row"><button class="habit-toggle" data-habit="' + id + '" aria-pressed="' +
+      Boolean(time) + '"><span class="tile" aria-hidden="true">' + (time ? "✓" : "○") +
+      '</span><span class="name">' + name + '</span></button><button class="action" data-time="' + id +
+      '" aria-label="Uhrzeit für ' + name + ' ' + label + '">' + label + '</button></div>';
+  });
+  const count = daily.filter(([id]) => entries[id]).length;
+  return '<div class="habit-stats panel"><strong>' + count + ' von ' + daily.length + ' erledigt</strong>' +
+    (habitDate === today ? '<span class="muted">Heute</span>' : '<button class="action" data-date="' + today + '">Heute</button>') +
+    '</div><div class="cards">' + rows.join("") + '</div>';
+}
+function habitCalendar(data, start, days, today) {
+  const offset = (start.getDay() + 6) % 7;
+  const cells = Array.from({length: days}, (_, i) => {
+    const date = plusDays(start, i);
+    const key = dateKey(date);
+    const count = daily.filter(([id]) => data[key]?.[id]).length;
+    const style = count === daily.length ? "complete" : count ? "partial" : "";
+    const future = key > today;
+    return '<button data-date="' + key + '" class="' + style + '"' + (future ? " disabled" : "") +
+      (key === today ? ' aria-current="date"' : "") + ' aria-label="' + formattedDate.format(date) +
+      (future ? "" : ", " + count + " von " + daily.length) + '">' + date.getDate() +
+      '<small>' + (future ? "–" : count + "/" + daily.length) + '</small></button>';
+  });
+  return '<div class="habit-grid">' + weekdays.map(name => '<span>' + name.slice(0, 2) + '</span>').join("") +
+    "<span></span>".repeat(offset) + cells.join("") + '</div><p class="muted small">Tippe auf einen Tag, um die Einnahmezeiten zu sehen oder nachzutragen.</p>';
+}
+function habitTotal(data) {
+  const dates = Object.keys(data).sort().reverse();
+  if (!dates.length) return '<p>Deine Übersicht beginnt mit dem ersten Häkchen.</p>';
+  const complete = dates.filter(key => daily.every(([id]) => data[key][id])).length;
+  const counts = supplements.map(([id, name]) =>
+    '<div class="habit-stats panel"><span>' + name + '</span><strong>' +
+    dates.filter(key => data[key][id]).length + '</strong></div>').join("");
+  return '<h2>' + complete + (complete === 1 ? ' Tag' : ' Tage') + ' mit erfülltem Tagesziel</h2><p>Seit ' +
+    formattedDate.format(atNoon(dates.at(-1))) + '</p>' + counts +
+    '<details class="habit-history"><summary>Protokoll nach Tagen</summary><div class="cards">' +
+    dates.map(key => '<button class="action" data-date="' + key + '">' + formattedDate.format(atNoon(key)) +
+      '<span>›</span></button>').join("") + '</div></details>';
+}
+function renderHabits() {
+  const today = dateKey(new Date());
+  lastToday = today;
+  const data = loadHabits();
+  const tabs = ["Tag", "Woche", "Monat", "Gesamt"].map(name =>
+    '<button class="action ' + (habitView === name ? "primary" : "") + '" data-view="' + name +
+    '" aria-pressed="' + (habitView === name) + '">' + name + '</button>').join("");
+  main.innerHTML = '<header class="page-head"><h1>Supplements</h1></header><div class="habit-tabs">' +
+    tabs + '</div>' + (habitError ? '<p class="habit-error" role="alert">' + habitError + '</p>' : "");
+  if (!data) return;
+  if (habitView === "Gesamt") {
+    main.innerHTML += habitTotal(data);
+    return;
+  }
+  const date = atNoon(habitDate);
+  const monthly = habitView === "Monat";
+  const weekly = habitView === "Woche";
+  const start = monthly ? new Date(date.getFullYear(), date.getMonth(), 1, 12) :
+    weekly ? plusDays(date, -((date.getDay() + 6) % 7)) : date;
+  const days = monthly ? new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate() : weekly ? 7 : 1;
+  const title = monthly ? date.toLocaleDateString("de-DE", {month:"long", year:"numeric"}) :
+    weekly ? weekRangeFormat.formatRange(start, plusDays(start, 6)) : formattedDate.format(date);
+  main.innerHTML += '<div class="habit-date"><button class="icon-button" data-shift="-1" aria-label="Zurück">‹</button><strong>' +
+    title + '</strong><button class="icon-button" data-shift="1" aria-label="Weiter"' +
+    (dateKey(plusDays(start, days)) > today ? " disabled" : "") + '>›</button></div>' +
+    (weekly || monthly ? habitCalendar(data, start, days, today) : habitDay(data[habitDate] || {}, today));
+}
+function editTime(id, time) {
+  const name = supplements.find(item => item[0] === id)[1];
+  dialog.innerHTML = '<div class="dialog-head"><h2 id="dialog-title">' + name + '</h2></div>' +
+    '<form class="dialog-body"><p>' + formattedDate.format(atNoon(habitDate)) + '</p>' +
+    '<label>Einnahmezeit<input type="time" required value="' + escapeHtml(time || clock(new Date())) + '"></label>' +
+    '<p class="actions"><button class="action primary">Speichern</button>' +
+    '<button type="button" class="action" data-cancel>Abbrechen</button></p></form>';
+  dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const value = dialog.querySelector("input").value;
+    if (habitDate === dateKey(new Date()) && value > clock(new Date())) {
+      dialog.querySelector("input").max = clock(new Date());
+      dialog.querySelector("input").reportValidity();
+      return;
+    }
+    saveHabit(id, value);
+  };
+  dialog.showModal();
+}
+main.addEventListener("click", event => {
+  if (location.hash !== "#supplements") return;
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  const {view, date, shift, habit, time} = button.dataset;
+  const today = dateKey(new Date());
+  if (habit || time) {
+    const id = habit || time;
+    const saved = loadHabits()?.[habitDate]?.[id];
+    if (time || (!saved && habitDate !== today)) editTime(id, saved);
+    else saveHabit(id, saved ? null : clock(new Date()));
+    return;
+  }
+  if (view) habitView = view;
+  if (date) {
+    habitDate = date;
+    habitView = "Tag";
+  }
+  if (shift) {
+    const day = atNoon(habitDate);
+    const step = Number(shift);
+    if (habitView === "Monat") day.setMonth(day.getMonth() + step, 1);
+    else day.setDate(day.getDate() + step * (habitView === "Woche" ? 7 : 1));
+    habitDate = dateKey(day);
+  }
+  renderHabits();
+});
+let lastToday = dateKey(new Date());
+function refreshHabits() {
+  if (location.hash !== "#supplements" || document.hidden || dialog.open) return;
+  if (habitDate === lastToday) habitDate = dateKey(new Date());
+  renderHabits();
+}
+document.addEventListener("visibilitychange", refreshHabits);
+window.addEventListener("pageshow", refreshHabits);
+window.addEventListener("hashchange", () => {
+  if (dialog.open) dialog.close();
+  if (location.hash === "#supplements") {
+    habitView = "Tag";
+    habitDate = dateKey(new Date());
+  }
+  render();
+});
 render();
 </script>
 </body>
