@@ -100,6 +100,10 @@ button.primary:hover { background: #205444; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .week { overflow: hidden; }
 .week-top { display: flex; align-items: center; justify-content: space-between; padding: 12px; gap: 6px; border-bottom: 1px solid var(--line); }
+.week-top a { text-decoration: none; }
+.week-top .week-title { font-size: 15px; }
+.week-top small { display: block; margin-top: 3px; color: var(--muted); font-weight: 500; }
+.page-head.week-heading { flex-wrap: wrap; align-items: center; }
 .week-title { font-weight: 760; text-align: center; }
 .day { padding: 11px 13px; display: grid; grid-template-columns: 54px 1fr 44px; gap: 8px; align-items: center; min-height: 66px; }
 .day + .day { border-top: 1px solid var(--line); }
@@ -356,9 +360,9 @@ function render() {
   const dayIndex = (day.getDay() + 6) % 7;
   const monday = plusDays(day, -dayIndex);
   const currentWeekKey = dateKey(monday);
-  const nextWeekKey = dateKey(plusDays(monday, 7));
   const requestedWeekKey = route.match(/^woche-(\d{4}-\d{2}-\d{2})$/)?.[1];
-  const previewWeek = Object.hasOwn(specialWeeks, requestedWeekKey);
+  const requestedMonday = requestedWeekKey && new Date(requestedWeekKey + "T12:00:00");
+  const previewWeek = requestedMonday && requestedMonday.getDay() === 1 && dateKey(requestedMonday) === requestedWeekKey;
   const isWeek = route === "woche" || previewWeek;
   if (isWeek) lastWeekRoute = route;
   const session = Object.hasOwn(sessions, route) ? sessions[route] : null;
@@ -380,17 +384,22 @@ function render() {
         }).join("")) + '</div>';
   } else if (isWeek) {
     const weekKey = previewWeek ? requestedWeekKey : currentWeekKey;
-    const weekStart = previewWeek ? new Date(weekKey + "T12:00:00") : monday;
+    const weekStart = previewWeek ? requestedMonday : monday;
     const week = specialWeeks[weekKey] ?? baseWeek;
-    const range = weekRangeFormat.formatRange(weekStart, plusDays(weekStart, 6));
-    const weekLabel = specialWeeks[weekKey] ? "Sonderwoche · " + range : range;
-    const nextWeekLink = !previewWeek && specialWeeks[nextWeekKey] ?
-      '<a class="action" href="#woche-' + nextWeekKey + '">Nächste Woche</a>' : "";
-    const currentWeekLink = previewWeek && weekKey !== currentWeekKey ?
+    const range = new Intl.DateTimeFormat("de-DE", {day:"numeric", month:"short", year:"numeric"})
+      .formatRange(weekStart, plusDays(weekStart, 6));
+    const weekHref = offset => {
+      const key = dateKey(plusDays(weekStart, offset));
+      return key === currentWeekKey ? "#woche" : "#woche-" + key;
+    };
+    const currentWeekLink = weekKey !== currentWeekKey ?
       '<a class="action" href="#woche">Aktuelle Woche</a>' : "";
-    main.innerHTML = '<header class="page-head"><div><h1>Wochenplan</h1><p>' + weekLabel +
-      '</p></div>' + (nextWeekLink || currentWeekLink) + '</header>' +
-      week.map((keys, index) => '<section><div class="section-head"><h2>' + weekdays[index] +
+    main.innerHTML = '<header class="page-head week-heading"><h1>Wochenplan</h1>' + currentWeekLink + '</header>' +
+      '<div class="week week-top"><a class="icon-button" href="' + weekHref(-7) + '" aria-label="Vorherige Woche">‹</a>' +
+      '<div class="week-title">' + range + '<small>' + (specialWeeks[weekKey] ? "Sonderwoche" : "Grundplan") + '</small></div>' +
+      '<a class="icon-button" href="' + weekHref(7) + '" aria-label="Nächste Woche">›</a></div>' +
+      week.map((keys, index) => '<section><div class="section-head"><h2>' + weekdays[index] + " · " +
+        plusDays(weekStart, index).toLocaleDateString("de-DE", {day:"2-digit", month:"2-digit"}) +
         (weekKey === currentWeekKey && index === dayIndex ? ' · Heute' : '') +
         '</h2></div><div class="cards">' + (keys.length ? keys.map(card).join("") : emptyDay) +
         '</div></section>').join("");
