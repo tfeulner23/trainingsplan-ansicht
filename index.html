@@ -432,13 +432,12 @@ document.addEventListener("click", event => {
 const supplements = [
   ["amino", "Aminosäuren-Komplex"],
   ["magnesium", "Magnesium-Komplex"],
-  ["d3", "Vitamin D3"],
   ["b", "Vitamin-B-Komplex"],
-  ["creatine", "Kreatinpulver"],
-  ["combo", "Biotin, Zink & Selen", true],
-  ["zinc", "Zink separat", true]
+  ["combo", "Biotin, Zink & Selen"],
+  ["d3", "Vitamin D3"],
+  ["creatine", "Kreatin"]
 ];
-const daily = supplements.filter(([, , optional]) => !optional);
+const daily = supplements;
 const habitKey = "training.supplements.v1";
 let habitView = "Tag";
 let habitDate = dateKey(new Date());
@@ -477,8 +476,7 @@ function habitDay(entries, today) {
   const rows = supplements.map(([id, name]) => {
     const time = entries[id];
     const label = time ? escapeHtml(time) : "Zeit";
-    return (id === "combo" ? '<div class="section-head"><h2>Optional</h2><span class="muted small">Ohne Tagesziel</span></div>' : "") +
-      '<div class="card habit-row"><button class="habit-toggle" data-habit="' + id + '" aria-pressed="' +
+    return '<div class="card habit-row"><button class="habit-toggle" data-habit="' + id + '" aria-pressed="' +
       Boolean(time) + '"><span class="tile" aria-hidden="true">' + (time ? "✓" : "○") +
       '</span><span class="name">' + name + '</span></button><button class="action" data-time="' + id +
       '" aria-label="Uhrzeit für ' + name + ' ' + label + '">' + label + '</button></div>';
