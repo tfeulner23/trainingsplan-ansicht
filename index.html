@@ -221,6 +221,29 @@ dialog .status { min-height: 0; margin: 0; color: #853b2d; }
 .habit-error { color: #853b2d; }
 .habit-history summary { cursor: pointer; padding: 12px; font-weight: 650; }
 .habit-history .action { width: 100%; justify-content: space-between; }
+.tracker-tabs a {flex:1}
+.push {display:grid;gap:12px;max-width:620px}
+.push-card {background:var(--dark);color:white;padding:19px;border-radius:20px}
+.push-card h2 {margin:5px 0 18px;font-size:23px;color:white;letter-spacing:-.04em}
+.push-card strong {font-size:44px;letter-spacing:-.05em}
+.push-line,.push-quick,#push-form {display:flex;gap:8px;align-items:center;justify-content:space-between}
+.push-line {flex-wrap:wrap;overflow-wrap:anywhere}
+.push-quick button.action {flex:1;background:var(--lime);font-size:18px;border:0;color:var(--dark)}
+#push-form {margin-top:10px}
+#push-form input {width:0;min-width:0;flex:1;font-size:16px;padding:10px;border-radius:10px;border:none;height:44px;background:white;color:var(--dark)}
+#push-form button {padding:8px 10px}
+.push-card [data-reps="0"] {background:transparent;color:var(--lime);border:0;text-decoration:underline;min-height:44px}
+.push progress {display:block;width:100%;height:10px;margin:9px 0 14px;border:0;appearance:none;border-radius:12px;overflow:hidden;background:#e6ede5;accent-color:var(--green)}
+.push progress::-webkit-progress-bar {background:#e6ede5}
+.push progress::-webkit-progress-value {background:var(--green);border-radius:12px}
+.push-card progress::-webkit-progress-bar {background:#426356}
+.push-card progress::-webkit-progress-value {background:var(--lime)}
+.push-stats {display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;margin-top:16px}
+.push-stats b {display:block;font-size:19px}
+.push-stats small {font-size:12px}
+.push .habit-grid {margin-top:12px}
+.push .habit-grid button[aria-current] {box-shadow:0 0 0 2px var(--dark);outline:2px solid white}
+@media(max-width:390px){.push-stats{grid-template-columns:1fr 1fr;gap:12px}}
 </style>
 </head>
 <body>
@@ -366,10 +389,10 @@ function render() {
   const isWeek = route === "woche" || previewWeek;
   if (isWeek) lastWeekRoute = route;
   const session = Object.hasOwn(sessions, route) ? sessions[route] : null;
-  nav.innerHTML = [["heute", "▣", "Heute"], ["woche", "▦", "Woche"], ["supplements", "✓", "Supplements"]].map(([key, symbol, label]) =>
-    '<a href="#' + key + '"' + ((route === key || (isWeek && key === "woche") || (!route && key === "heute")) ? ' aria-current="page"' : '') +
+  nav.innerHTML = [["heute", "▣", "Heute"], ["woche", "▦", "Woche"], ["supplements", "✓", "Habit Tracker"]].map(([key, symbol, label]) =>
+    '<a href="#' + key + '"' + ((route === key || (route === "challenge" && key === "supplements") || (isWeek && key === "woche") || (!route && key === "heute")) ? ' aria-current="page"' : '') +
     '><span class="nav-symbol" aria-hidden="true">' + symbol + '</span>' + label + '</a>').join("");
-  if (route === "supplements") {
+  if (route === "challenge") { pushDate=null; renderPush(); } else if (route === "supplements") {
     renderHabits();
   } else if (session) {
     main.innerHTML = '<header class="page-head"><div><h1>' + session.label + '</h1><p>' + escapeHtml(session.text) +
@@ -524,6 +547,100 @@ function habitTotal(data) {
     dates.map(key => '<button class="action" data-date="' + key + '">' + formattedDate.format(atNoon(key)) +
       '<span>›</span></button>').join("") + '</div></details>';
 }
+const pushKey = "training.pushups.2026-12-28.v1";
+const pushDays = Array.from({length:14}, (_,i)=>dateKey(plusDays(atNoon("2026-12-28"),i)));
+const targetReps = 120;
+let pushDate, pushToday;
+function trackerHead(challenge) {
+  return '<header class="page-head"><h1>Habit Tracker</h1></header><div class="habit-tabs tracker-tabs">' +
+    ['Supplements','Challenge'].map((name,i)=>'<a class="action ' + (Boolean(i)===challenge?'primary':'') +
+    '" href="#'+name.toLowerCase()+'">'+name+'</a>').join('')+'</div>';
+}
+function readPush() {
+  const data = JSON.parse(localStorage.getItem(pushKey) ?? '{}');
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      !Object.values(data).every(a=>Array.isArray(a)&&a.every(n=>Number.isSafeInteger(n)&&n>0))) throw Error();
+  return data;
+}
+function pushStats(data,today) {
+  const totals=pushDays.map(key=>(data[key]||[]).reduce((a,b)=>a+b,0));
+  let streak=0, best=0, done=0, total=0, credit=0;
+  totals.forEach((n,i)=>{
+    if(pushDays[i]>today) return;
+    total+=n;
+    credit+=Math.min(n,targetReps);
+    if(n>=targetReps){ done++; streak++; best=Math.max(best,streak); }
+    else if(pushDays[i]<today) streak=0;
+  });
+  return {totals,streak,best,done,total,credit};
+}
+function renderPush() {
+  const today=dateKey(new Date());
+  if(!pushDate || pushToday!==today) pushDate=pushDays.includes(today)?today:today<pushDays[0]?pushDays[0]:pushDays[13];
+  pushToday=today;
+  let data;
+  try { data=readPush(); } catch {
+    main.innerHTML=trackerHead(true)+'<p role="alert">Die gespeicherten Sätze konnten nicht geladen werden.</p>';return;
+  }
+  const {totals,streak,best,done,total,credit}=pushStats(data,today);
+  const sets=data[pushDate]||[], n=totals[pushDays.indexOf(pushDate)];
+  const goal=pushDays.length*targetReps;
+  const pct=(credit*100/goal).toLocaleString('de-DE',{maximumFractionDigits:1});
+  const fmt=x=>x.toLocaleString('de-DE');
+  const short=k=>k.slice(8)+'.'+k.slice(5,7)+'.';
+  const meter=(v,max,label)=>'<progress aria-label="'+label+'" max="'+max+'" value="'+Math.min(v,max)+'"></progress>';
+  main.innerHTML=trackerHead(true)+`
+  <div class="push">
+    <section class="push-card">
+      <small>28.12.2026 – 10.01.2027</small>
+      <h2>120 Liegestütze pro Tag</h2>
+      <div class="push-line"><b>${pushDate===today?'Heute':formattedDate.format(atNoon(pushDate))}</b>
+      <span>${n>=120?'✓ Ziel erreicht':'Noch '+(120-n)}</span></div>
+      <div aria-live="polite"><strong>${n}</strong> / 120</div>
+      ${meter(n,120,'Tagesziel')}
+      ${pushDate>today?'Start am 28. Dezember':`
+      <div class="push-quick">${[10,20,30].map(x=>'<button class="action" data-reps="'+x+'">+'+x+'</button>').join('')}</div>
+      <form id="push-form"><input name="reps" type="number" inputmode="numeric" min="1" max="999" step="1" required placeholder="Eigene Anzahl" aria-label="Liegestütze im Satz"><button class="action">Satz hinzufügen</button></form>
+      ${sets.length?'<div class="push-line"><span>Sätze · '+sets.join(' + ')+'</span><button data-reps="0">Letzten zurück</button></div>':''}`}
+      <div role="alert" id="push-error"></div>
+    </section>
+    <section class="panel">
+      <div class="push-line"><b>Gesamtfortschritt</b><b>${pct} %</b></div>
+      ${meter(credit,goal,'Gesamtfortschritt')}
+      <small>${fmt(credit)} von ${fmt(goal)} · Max. 120 pro Tag zählen fürs Ziel</small>
+      <div class="push-stats">${[[fmt(total),'Liegestütze'],[done+' / 14','Zieltage'],[streak,'🔥 Serie'],[best,'Beste Serie']].map(([v,l])=>'<div><b>'+v+'</b><small>'+l+'</small></div>').join('')}</div>
+    </section>
+    <section class="panel"><div class="push-line"><b>Deine 14 Tage</b><small>Tag antippen</small></div>
+    <div class="habit-grid">${weekdays.map(d=>'<span>'+d.slice(0,2)+'</span>').join('')}
+    ${pushDays.map((k,i)=>'<button data-push-day="'+k+'" '+(k>today?'disabled ':'')+(pushDate===k?'aria-current="date" ':'')+'class="'+(totals[i]>=120?'complete':totals[i]?'partial':'')+'">'+short(k).slice(0,2)+'<small>'+(k>today?'–':totals[i]>=120?'✓':totals[i])+'</small></button>').join('')}</div></section>
+  </div>`;
+}
+function addPush(reps) {
+  const today=dateKey(new Date());
+  if(today!==pushToday) return renderPush();
+  if(!pushDays.includes(pushDate)||pushDate>today||!Number.isInteger(reps)||reps<0||reps>999)return;
+  try {
+    const data=readPush();
+    const sets=data[pushDate] ||= [];
+    if(reps) sets.push(reps); else sets.pop();
+    localStorage.setItem(pushKey, JSON.stringify(data));
+  } catch { main.querySelector('#push-error').textContent='Satzänderung konnte nicht gespeichert werden.';return; }
+  renderPush();
+}
+main.addEventListener('click',e=>{
+  if(location.hash!=='#challenge')return;
+  const btn=e.target.closest('button');
+  if(!btn||btn.disabled)return;
+  if(btn.dataset.pushDay){pushDate=btn.dataset.pushDay;renderPush();}
+  else if(btn.dataset.reps!==undefined)addPush(Number(btn.dataset.reps));
+});
+main.addEventListener('submit',e=>{
+  if(e.target.id!=='push-form')return;
+  e.preventDefault();
+  addPush(e.target.elements.reps.valueAsNumber);
+});
+window.addEventListener('storage',e=>{if(location.hash==='#challenge'&&e.key===pushKey)renderPush();});
+setInterval(()=>{if(location.hash==='#challenge'&&!document.hidden&&pushToday!==dateKey(new Date()))renderPush();},30000);
 function renderHabits() {
   const today = dateKey(new Date());
   lastToday = today;
@@ -531,7 +648,7 @@ function renderHabits() {
   const tabs = ["Tag", "Woche", "Monat", "Gesamt"].map(name =>
     '<button class="action ' + (habitView === name ? "primary" : "") + '" data-view="' + name +
     '" aria-pressed="' + (habitView === name) + '">' + name + '</button>').join("");
-  main.innerHTML = '<header class="page-head"><h1>Supplements</h1></header><div class="habit-tabs">' +
+  main.innerHTML = trackerHead(false) + '<div class="habit-tabs">' +
     tabs + '</div>' + (habitError ? '<p class="habit-error" role="alert">' + habitError + '</p>' : "");
   if (!data) return;
   if (habitView === "Gesamt") {
@@ -600,6 +717,7 @@ main.addEventListener("click", event => {
 });
 let lastToday = dateKey(new Date());
 function refreshHabits() {
+  if(location.hash==="#challenge"&&!document.hidden) return renderPush();
   if (location.hash !== "#supplements" || document.hidden || dialog.open) return;
   if (habitDate === lastToday) habitDate = dateKey(new Date());
   renderHabits();
